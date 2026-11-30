@@ -16,6 +16,7 @@
 import { ARENA_HALF, PITCH_MAX_DEG, PITCH_MIN_DEG, resetState, state } from '../state';
 import { TANK_COLORS } from '../constants';
 import { fireProjectile } from './physics';
+import { moveTank } from './collision';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -32,6 +33,12 @@ const TURRET_TURN_SPEED = 80;
 const PITCH_MAX_SPEED = 60;
 const PITCH_ACCEL = 240;
 const PITCH_DECEL = 360;
+
+// Apuntado fino: con mas fuerza un grado mueve mucho mas el punto de caida, asi
+// que el canon y la torreta van mas lentos. Se escalan la velocidad, la aceleracion
+// y el freno juntos, asi sigue tardando lo mismo en arrancar y en frenar (0.25 s),
+// solo que todo mas suave. Un toque corto a fuerza 3 mueve el canon menos de 1 grado.
+const AIM_SPEED_BY_POWER: readonly number[] = [1, 0.6, 0.35]; // fuerza 1, 2, 3
 
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
@@ -152,7 +159,8 @@ export function processInput(dt: number): void {
 
   const tank = state.tank;
   tank.yawDeg += turnBase * BASE_TURN_SPEED * dt;
-  tank.turretYawDeg += turnTurret * TURRET_TURN_SPEED * dt;
+  const aim = AIM_SPEED_BY_POWER[state.power - 1];
+  tank.turretYawDeg += turnTurret * TURRET_TURN_SPEED * aim * dt;
 
   // la velocidad se acerca a la deseada con aceleracion (o freno al soltar)
   const target = forward * TANK_MAX_SPEED;
@@ -162,14 +170,24 @@ export function processInput(dt: number): void {
   // con yaw = 0 el tanque mira a -Z. Girar yaw alrededor de Y lleva (0, 0, -1) a
   // (-sin(yaw), 0, -cos(yaw)), esa es la direccion de avance.
   const yaw = tank.yawDeg * DEG_TO_RAD;
-  tank.x += -Math.sin(yaw) * tank.speed * dt;
-  tank.z += -Math.cos(yaw) * tank.speed * dt;
+  const fx = -Math.sin(yaw);
+  const fz = -Math.cos(yaw);
+  const hit = moveTank(fx * tank.speed * dt, fz * tank.speed * dt);
+  if (hit.x || hit.z) {
+    // Choco: solo sirve la parte del avance que va a lo largo de la pared. De
+    // frente es 0 y se para; en diagonal se desliza. Es un tope y no un factor:
+    // si multiplicaramos la velocidad cada frame se iria a 0 y volveria a quedarse
+    // pegado (antes se ponia en 0 y se arrastraba a 0.5 u/s).
+    const along = hit.x && hit.z ? 0 : Math.abs(hit.x ? fz : fx);
+    const cap = TANK_MAX_SPEED * along;
+    tank.speed = Math.sign(tank.speed) * Math.min(Math.abs(tank.speed), cap);
+  }
   tank.x = Math.min(Math.max(tank.x, -ARENA_HALF), ARENA_HALF);
   tank.z = Math.min(Math.max(tank.z, -ARENA_HALF), ARENA_HALF);
 
   state.pitchDeg = moveAxis(
     state.pitchDeg, pitchVel, pitchDir,
-    PITCH_MAX_SPEED, PITCH_ACCEL, PITCH_DECEL,
+    PITCH_MAX_SPEED * aim, PITCH_ACCEL * aim, PITCH_DECEL * aim,
     PITCH_MIN_DEG, PITCH_MAX_DEG, dt,
   );
 }
