@@ -75,7 +75,44 @@ export function obstacleToAABB(o: Obstacle, out: AABB): AABB {
   return out;
 }
 
-// Revisa el tanque contra todos los obstaculos y lo saca de los que toca.
+// Mueve el tanque (dx, dz) un eje a la vez: primero X y despues Z. Si en un eje
+// queda metido en una caja, lo deja pegado a la cara de esa caja y sigue con el
+// otro eje, asi el tanque se desliza por la pared en vez de quedarse pegado.
+// Antes se movia en diagonal y despues se sacaba por el eje de menor solapamiento.
+// Eso fallaba en las uniones de la pared de bloques: al pasar de un bloque al
+// siguiente el solapamiento en X con el nuevo bloque era mas chico que en Z y lo
+// empujaba hacia atras.
+// Devuelve en que ejes choco (el mismo objeto cada vez). input.ts lo usa para
+// ajustar la velocidad.
+const blocked = { x: false, z: false };
+
+export function moveTank(dx: number, dz: number): { readonly x: boolean; readonly z: boolean } {
+  blocked.x = moveTankAxis('x', dx);
+  blocked.z = moveTankAxis('z', dz);
+  return blocked;
+}
+
+function moveTankAxis(axis: 'x' | 'z', delta: number): boolean {
+  if (delta === 0) return false;
+  state.tank[axis] += delta;
+  let hit = false;
+  for (const obstacle of OBSTACLES) {
+    tankBox.cx = state.tank.x;
+    tankBox.cz = state.tank.z;
+    const box = obstacleToAABB(obstacle, obstacleBox);
+    if (!aabbCollision(tankBox, box)[0]) continue;
+    // se metio por la cara que mira hacia donde venia: lo dejamos justo en esa cara
+    const center = axis === 'x' ? box.cx : box.cz;
+    const half = axis === 'x' ? box.hx : box.hz;
+    state.tank[axis] = delta > 0 ? center - half - TANK_HALF_SIZE : center + half + TANK_HALF_SIZE;
+    hit = true;
+  }
+  return hit;
+}
+
+// Red de seguridad: moveTank ya no deja que el tanque entre en una caja, asi que
+// esto normalmente no hace nada. Queda por si algo pone al tanque adentro de una
+// (por ejemplo cambiando state.tank a mano desde la consola).
 function collideTank(): void {
   for (const obstacle of OBSTACLES) {
     tankBox.cx = state.tank.x;

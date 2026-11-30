@@ -108,3 +108,75 @@ larga. Se lo dijimos a A y ya lo corrigio.
 - A 144 Hz con `FIXED_DT = 1/120` hay frames sin paso y la bala se puede ver un poco a
   saltos. Se arreglaria interpolando entre los dos ultimos pasos al dibujar, pero habria que
   agregar un campo a `state.ts`. Lo dejamos como mejora opcional.
+
+## Fase 2 - interfaz y billboards (2026-11-30)
+
+### Interfaz (`src/render/hud.ts`)
+
+- **Proyeccion ortografica en pixeles del buffer** (1024 x 768, y hacia abajo). Se dibuja
+  al final de `render()`. `applyCamera` vuelve a poner la proyeccion 3D al empezar el
+  frame siguiente, asi que no hace falta restaurarla.
+- **Fuente BoldPixels** (atlas del lab 06 del curso, la version blanca sobre fondo
+  transparente). Grilla de 16 columnas, celdas de 8 x 16 con una linea de 1 pixel entre
+  ellas, empezando por el espacio (ASCII 32). Se carga con `NEAREST` y se dibuja a escala
+  2 para que cada pixel del atlas sea un cuadrado exacto.
+- **Un solo VBO dinamico** (`x y s t`) para todos los quads. Los indices siguen siempre el
+  mismo patron, asi que se llenan una vez para 256 quads y no cambian. Cada frame solo se
+  reescribe el VBO con `bufferSubData`. Los quads se juntan en lotes por color: panel,
+  cuadros de fuerza, mira y texto.
+- **Estado**: se apagan luz, niebla y depth test mientras se dibuja. Con `ff.getState()`
+  (una vez por frame) se guardan `TEXTURE_2D`, la luz y la matriz de textura, y al final
+  se dejan como estaban.
+- La mira sale solo en primera persona. Tiene un borde oscuro un poco mas grande debajo,
+  porque en esa camara casi siempre se ve cielo y una mira blanca sola no se notaba.
+
+### Billboards (`src/render/billboards.ts`)
+
+- 12 arbustos con `bush.png`. Cada uno es un quad que gira en Y para mirar a
+  `cameraEye()` (billboard cilindrico): angulo = `atan2(dx, dz)`.
+- **Cenital**: desde arriba un billboard cilindrico se ve de canto, como una raya. En esa
+  camara ademas se inclina hacia atras sobre su base hasta mirar al ojo.
+- **Transparencia**: FF no tiene alpha test y los texels transparentes escriben
+  profundidad. Por eso van despues de todo lo opaco, ordenados del mas lejano al mas
+  cercano, y con `depthMask(false)`.
+- Sin luz, asi el arbusto se ve igual desde cualquier lado.
+
+### Apuntado fino segun la fuerza (`src/game/input.ts`)
+
+- A fuerza 3 un grado de canon mueve mucho el punto de caida y costaba corregir. Ahora
+  la velocidad, la aceleracion y el freno del canon, y el giro de la torreta, se
+  multiplican por 1, 0.6 o 0.35 segun la fuerza. Se escalan juntos para que siga
+  tardando 0.25 s en arrancar y en frenar.
+- Medido en el navegador con la flecha arriba: mantenerla 0.5 s sube 29, 18 y 10 grados
+  con fuerza 1, 2 y 3. Un toque de 0.1 s mueve 2.4, 1.4 y 0.9 grados.
+
+### Tanque que se atascaba en las cajas (`collision.ts` e `input.ts`)
+
+- **El problema.** Al chocar con una caja en diagonal el tanque casi no avanzaba: se
+  arrastraba a 0.5 u/s en vez de deslizarse por la cara. `collideTank` ponia la velocidad
+  en 0 en cada frame que tocaba la caja, y la aceleracion solo alcanzaba a subirla a
+  0.23 u/s antes del siguiente frame.
+- **Problema escondido.** El empuje elegia el eje de menor solapamiento. En la pared de
+  bloques, al pasar de un bloque al siguiente, el solapamiento con el bloque nuevo en X
+  podia ser mas chico que el de Z y lo empujaba hacia atras (se trababa en las uniones).
+- **Arreglo.** `moveTank(dx, dz)` mueve un eje a la vez: primero X, despues Z. Si un eje
+  queda dentro de una caja, el tanque se deja justo en esa cara y el otro eje sigue
+  libre, asi se desliza. La velocidad ya no va a 0: se topa a la parte del avance que
+  va a lo largo de la pared (`TANK_MAX_SPEED * |componente libre|`). De frente da 0 y se
+  para; a 45 grados se desliza a 3.5. Es un tope y no un factor, porque multiplicar la
+  velocidad en cada frame la llevaria a 0 otra vez.
+- **Medido en el navegador.** A 45 grados contra la caja de (6, -3) se desliza a 3.54
+  (antes 0). A lo largo de la pared cruza las tres uniones a 4.92 sin frenar, en los dos
+  sentidos. De frente se para y con S sale de inmediato.
+
+### Dificultades
+
+- **Letras muy separadas.** Con 1 pixel de espacio entre letras (lo que trae la guia de
+  FF) las minusculas quedaban como "T e r c e r a". Con 0 se ven bien, pero las mayusculas
+  llenan la celda y se pegan. Los textos quedaron con mayuscula solo al principio.
+
+### Prueba
+
+Chrome headless por el protocolo de DevTools: cambiar las tres camaras con la C, subir la
+fuerza, tumbar los objetivos desde la consola y girar el tanque. En cada caso se tomo una
+captura y la consola quedo sin avisos de FF.
