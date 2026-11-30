@@ -24,6 +24,11 @@ import { loadTexture } from './render/texture';
 import skyUrl from './textures/sky.png';
 import woodUrl from './textures/Wood_07-512x512.png';
 import camoUrl from './textures/camo.png';
+import bushUrl from './textures/bush.png';
+import fontUrl from './textures/BoldPixels-white.png';
+import { createBillboardMesh, drawBillboards } from './render/billboards';
+import { createHud, drawHud } from './render/hud';
+import type { Hud } from './render/hud';
 import { TEXTURE_2D } from './vendor/ff/ff';
 import { createPreview, drawPreview } from './render/preview';
 import { drawExplosion, isTurretDestroyed, updateExplosion } from './render/explosion';
@@ -59,10 +64,10 @@ const FRAME_SKIP_TOLERANCE = 0.001;
 
 // Las mallas son unitarias y se crean una vez. El tamano y la posicion salen de
 // la matriz de modelo, asi que con tres alcanza para toda la escena.
-type Meshes = { sphere: Mesh; box: Mesh; cylinder: Mesh };
+type Meshes = { sphere: Mesh; box: Mesh; cylinder: Mesh; billboard: Mesh };
 // texturas: se cargan una vez al arrancar. Angel puede agregar las suyas aqui
 // (fuente, billboards) con loadTexture.
-type Textures = { sky: WebGLTexture; wood: WebGLTexture; camo: WebGLTexture };
+type Textures = { sky: WebGLTexture; wood: WebGLTexture; camo: WebGLTexture; bush: WebGLTexture; font: WebGLTexture };
 
 // --- 1. contexto WebGL2
 function getContext(canvas: HTMLCanvasElement): WebGL2RenderingContext {
@@ -100,7 +105,7 @@ function update(dt: number): void {
 
 // fase 3: dibujar. Cada modulo de render/ tiene sus matrices temporales, asi que
 // un frame no crea matrices nuevas
-function render(gl: WebGL2RenderingContext, ff: FF, meshes: Meshes, textures: Textures, preview: Preview): void {
+function render(gl: WebGL2RenderingContext, ff: FF, meshes: Meshes, textures: Textures, preview: Preview, hud: Hud): void {
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
   // camara de la escena 3D: vista y proyeccion. Se pone en cada frame porque la
@@ -129,6 +134,10 @@ function render(gl: WebGL2RenderingContext, ff: FF, meshes: Meshes, textures: Te
   if (!destruido) {
     drawPreview(gl, ff, preview);
   }
+
+  // Angel: arbustos (transparentes, despues de todo lo opaco) y la interfaz 2D
+  drawBillboards(gl, ff, meshes.billboard, textures.bush);
+  drawHud(gl, ff, hud);
 }
 
 async function run(canvas: HTMLCanvasElement): Promise<void> {
@@ -141,6 +150,7 @@ async function run(canvas: HTMLCanvasElement): Promise<void> {
     sphere: createSphereMesh(gl),
     box: createBoxMesh(gl),
     cylinder: createCylinderMesh(gl),
+    billboard: createBillboardMesh(gl),
   };
   const preview = createPreview(gl);
 
@@ -149,7 +159,10 @@ async function run(canvas: HTMLCanvasElement): Promise<void> {
     sky: await loadTexture(gl, skyUrl),
     wood: await loadTexture(gl, woodUrl, { repeat: true }),
     camo: await loadTexture(gl, camoUrl),
+    bush: await loadTexture(gl, bushUrl, { filter: gl.NEAREST }), // pixel art
+    font: await loadTexture(gl, fontUrl, { filter: gl.NEAREST }),
   };
+  const hud = createHud(gl, textures.font);
   createTank(meshes, textures.camo);
 
   setupInput();
@@ -174,7 +187,7 @@ async function run(canvas: HTMLCanvasElement): Promise<void> {
 
       processInput(dt);
       update(dt);
-      render(gl, ff, meshes, textures, preview);
+      render(gl, ff, meshes, textures, preview, hud);
     }
 
     // va al final: si algo revienta el loop se para en vez de llenar la consola
