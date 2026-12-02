@@ -7,6 +7,9 @@
 // (32). Las letras son blancas sobre fondo transparente, asi FF hace
 // texel * color y el color de setColor pinta las letras.
 //
+// Los cuadros de fuerza y la mira tambien son quads con textura (power-cell.png y
+// crosshair.png, hechas por nosotros).
+//
 // Todo se dibuja con quads de dos triangulos en un solo VBO dinamico (x, y, s, t).
 // Los quads se juntan en un lote y cada lote se dibuja con un drawElements y un
 // color: el panel, los cuadros de fuerza, la mira y el texto.
@@ -36,8 +39,7 @@ const TEXT_SCALE = 2;
 const COLOR_TEXT: Color = [1, 1, 1, 1];
 const COLOR_SCORE: Color = [1, 0.85, 0.3, 1];
 const COLOR_PANEL: Color = [0, 0, 0, 0.55];
-const COLOR_CROSSHAIR: Color = [1, 1, 1, 0.9];
-const COLOR_CROSSHAIR_OUTLINE: Color = [0, 0, 0, 0.6];
+const COLOR_IMAGE: Color = [1, 1, 1, 1]; // blanco: la textura se ve tal cual
 
 // --- layout, en pixeles del buffer (1024 x 768)
 const MARGIN = 16;
@@ -45,11 +47,8 @@ const PADDING = 12;
 const POWER_BOX = 22;
 const POWER_GAP = 6;
 
-// mira: 4 brazos alrededor del centro, con un hueco en el medio
-const CROSS_GAP = 6;
-const CROSS_LENGTH = 12;
-const CROSS_THICKNESS = 2;
-const CROSS_OUTLINE = 1;
+// mira: crosshair.png mide 19 x 19, a escala 2 queda en 38 x 38
+const CROSS_SIZE = 19 * TEXT_SCALE;
 
 // --- buffers. Se reservan una vez; cada frame solo se reescribe el VBO.
 const MAX_QUADS = 256;
@@ -61,7 +60,13 @@ const UV_OFFSET_BYTES = 2 * 4;
 export type Hud = {
   readonly vao: WebGLVertexArrayObject;
   readonly buffer: WebGLBuffer;
+  readonly textures: HudTextures;
+};
+
+export type HudTextures = {
   readonly font: WebGLTexture;
+  readonly powerCell: WebGLTexture;
+  readonly crosshair: WebGLTexture;
 };
 
 const vertices = new Float32Array(MAX_QUADS * FLOATS_PER_QUAD);
@@ -72,7 +77,7 @@ const identity4 = mat4.create();
 const identity3 = mat3.create();
 const savedTextureMatrix = mat3.create();
 
-export function createHud(gl: WebGL2RenderingContext, font: WebGLTexture): Hud {
+export function createHud(gl: WebGL2RenderingContext, textures: HudTextures): Hud {
   const vao = gl.createVertexArray()!;
   gl.bindVertexArray(vao);
 
@@ -97,7 +102,7 @@ export function createHud(gl: WebGL2RenderingContext, font: WebGLTexture): Hud {
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
 
   gl.bindVertexArray(null);
-  return { vao, buffer, font };
+  return { vao, buffer, textures };
 }
 
 // --- armar quads
@@ -121,6 +126,11 @@ function pushQuad(
 // rectangulo sin textura (las UV no importan)
 function pushRect(x: number, y: number, w: number, h: number): void {
   pushQuad(x, y, x + w, y + h, 0, 0, 0, 0);
+}
+
+// rectangulo con la textura completa
+function pushImage(x: number, y: number, w: number, h: number): void {
+  pushQuad(x, y, x + w, y + h, 0, 0, 1, 1);
 }
 
 // Texto con la esquina de arriba a la izquierda en (x, y), en pixeles enteros.
@@ -151,33 +161,19 @@ function textWidth(text: string): number {
 }
 
 // Sube los quads acumulados, los dibuja con un color y vacia el lote.
-function drawBatch(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud, color: Color, textured: boolean): void {
+function drawBatch(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud, color: Color, texture: WebGLTexture | null): void {
   if (quadCount === 0) return;
   gl.bindBuffer(gl.ARRAY_BUFFER, hud.buffer);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices, 0, quadCount * FLOATS_PER_QUAD);
-  if (textured) {
+  if (texture) {
     ff.enable(TEXTURE_2D);
-    gl.bindTexture(gl.TEXTURE_2D, hud.font);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
   } else {
     ff.disable(TEXTURE_2D);
   }
   ff.setColor(color);
   ff.drawElements(gl.TRIANGLES, quadCount * 6, gl.UNSIGNED_SHORT, 0);
   quadCount = 0;
-}
-
-// --- mira (solo en primera persona)
-function pushCrosshair(extra: number): void {
-  const cx = CANVAS_WIDTH / 2;
-  const cy = CANVAS_HEIGHT / 2;
-  const half = CROSS_THICKNESS / 2 + extra;
-  const near = CROSS_GAP - extra;
-  const len = CROSS_LENGTH + 2 * extra;
-  pushRect(cx - near - len, cy - half, len, 2 * half); // izquierda
-  pushRect(cx + near, cy - half, len, 2 * half); // derecha
-  pushRect(cx - half, cy - near - len, 2 * half, len); // arriba
-  pushRect(cx - half, cy + near, 2 * half, len); // abajo
-  pushRect(cx - half, cy - half, 2 * half, 2 * half); // punto del centro
 }
 
 export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud): void {
@@ -224,25 +220,24 @@ export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud)
   pushRect(MARGIN, MARGIN, cameraPanelW, panelH);
   pushRect(scorePanelX, MARGIN, scorePanelW, panelH);
   pushRect(powerPanelX, MARGIN, powerPanelW, panelH);
-  drawBatch(gl, ff, hud, COLOR_PANEL, false);
+  drawBatch(gl, ff, hud, COLOR_PANEL, null);
 
   // --- fuerza: tres cuadros, prendidos hasta state.power
   const boxY = textY + (CELL_H * TEXT_SCALE - POWER_BOX) / 2;
   for (let level = 1; level <= 3; level++) {
-    if (level > state.power) pushRect(powerX + (level - 1) * (POWER_BOX + POWER_GAP), boxY, POWER_BOX, POWER_BOX);
+    if (level > state.power) pushImage(powerX + (level - 1) * (POWER_BOX + POWER_GAP), boxY, POWER_BOX, POWER_BOX);
   }
-  drawBatch(gl, ff, hud, COLOR_POWER_OFF, false);
+  drawBatch(gl, ff, hud, COLOR_POWER_OFF, hud.textures.powerCell);
   for (let level = 1; level <= state.power; level++) {
-    pushRect(powerX + (level - 1) * (POWER_BOX + POWER_GAP), boxY, POWER_BOX, POWER_BOX);
+    pushImage(powerX + (level - 1) * (POWER_BOX + POWER_GAP), boxY, POWER_BOX, POWER_BOX);
   }
-  drawBatch(gl, ff, hud, COLOR_POWER_ON, false);
+  drawBatch(gl, ff, hud, COLOR_POWER_ON, hud.textures.powerCell);
 
-  // --- mira: primero un borde oscuro un poco mas grande, asi se ve sobre el cielo
+  // --- mira (solo en primera persona): un quad en el centro. El borde oscuro ya
+  // viene en la imagen, asi se ve sobre el cielo
   if (state.cameraMode === 2) {
-    pushCrosshair(CROSS_OUTLINE);
-    drawBatch(gl, ff, hud, COLOR_CROSSHAIR_OUTLINE, false);
-    pushCrosshair(0);
-    drawBatch(gl, ff, hud, COLOR_CROSSHAIR, false);
+    pushImage((CANVAS_WIDTH - CROSS_SIZE) / 2, (CANVAS_HEIGHT - CROSS_SIZE) / 2, CROSS_SIZE, CROSS_SIZE);
+    drawBatch(gl, ff, hud, COLOR_IMAGE, hud.textures.crosshair);
   }
 
   // --- mensaje al tumbar todos los objetivos, centrado abajo
@@ -251,17 +246,17 @@ export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud)
     const x = Math.round((CANVAS_WIDTH - w) / 2);
     const y = CANVAS_HEIGHT - MARGIN - PADDING - CELL_H * TEXT_SCALE;
     pushRect(x - PADDING, y - PADDING, w + 2 * PADDING, CELL_H * TEXT_SCALE + 2 * PADDING);
-    drawBatch(gl, ff, hud, COLOR_PANEL, false);
+    drawBatch(gl, ff, hud, COLOR_PANEL, null);
     pushText(winText, x, y);
-    drawBatch(gl, ff, hud, COLOR_SCORE, true);
+    drawBatch(gl, ff, hud, COLOR_SCORE, hud.textures.font);
   }
 
   // --- textos
   pushText(scoreText, scorePanelX + PADDING, textY);
-  drawBatch(gl, ff, hud, COLOR_SCORE, true);
+  drawBatch(gl, ff, hud, COLOR_SCORE, hud.textures.font);
   pushText(cameraText, MARGIN + PADDING, textY);
   pushText(powerText, powerPanelX + PADDING, textY);
-  drawBatch(gl, ff, hud, COLOR_TEXT, true);
+  drawBatch(gl, ff, hud, COLOR_TEXT, hud.textures.font);
 
   // --- dejar todo como estaba
   gl.bindVertexArray(null);

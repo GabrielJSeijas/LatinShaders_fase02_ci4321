@@ -26,6 +26,8 @@ import woodUrl from './textures/Wood_07-512x512.png';
 import camoUrl from './textures/camo.png';
 import bushUrl from './textures/bush.png';
 import fontUrl from './textures/BoldPixels-white.png';
+import powerCellUrl from './textures/power-cell.png';
+import crosshairUrl from './textures/crosshair.png';
 import { createBillboardMesh, drawBillboards } from './render/billboards';
 import { createHud, drawHud } from './render/hud';
 import type { Hud } from './render/hud';
@@ -67,7 +69,7 @@ const FRAME_SKIP_TOLERANCE = 0.001;
 type Meshes = { sphere: Mesh; box: Mesh; cylinder: Mesh; billboard: Mesh };
 // texturas: se cargan una vez al arrancar. Angel puede agregar las suyas aqui
 // (fuente, billboards) con loadTexture.
-type Textures = { sky: WebGLTexture; wood: WebGLTexture; camo: WebGLTexture; bush: WebGLTexture; font: WebGLTexture };
+type Textures = { sky: WebGLTexture; wood: WebGLTexture; camo: WebGLTexture; bush: WebGLTexture; font: WebGLTexture; powerCell: WebGLTexture; crosshair: WebGLTexture };
 
 // --- 1. contexto WebGL2
 function getContext(canvas: HTMLCanvasElement): WebGL2RenderingContext {
@@ -161,8 +163,10 @@ async function run(canvas: HTMLCanvasElement): Promise<void> {
     camo: await loadTexture(gl, camoUrl),
     bush: await loadTexture(gl, bushUrl, { filter: gl.NEAREST }), // pixel art
     font: await loadTexture(gl, fontUrl, { filter: gl.NEAREST }),
+    powerCell: await loadTexture(gl, powerCellUrl, { filter: gl.NEAREST }),
+    crosshair: await loadTexture(gl, crosshairUrl, { filter: gl.NEAREST }),
   };
-  const hud = createHud(gl, textures.font);
+  const hud = createHud(gl, textures);
   createTank(meshes, textures.camo);
 
   setupInput();

@@ -153,6 +153,6 @@ acumulador, así que la trayectoria sale igual a 30, 60 o 144 FPS.
   ([jorge-codes/computer-graphics-usb](https://github.com/jorge-codes/computer-graphics-usb),
   `lab/05_texture_webgl`). El curso indica que sus autores no se conocen.
 - `BoldPixels-white.png`: fuente BoldPixels, tomada del repositorio del curso.
-- `sky.png`: textura propia, generada con un script.
+- `sky.png`, `power-cell.png` y `crosshair.png`: texturas propias, generadas con un script.
 - FixedFunction (FF) v1.2: módulo de la materia.
 - [gl-matrix](https://glmatrix.net/): matrices y vectores.
