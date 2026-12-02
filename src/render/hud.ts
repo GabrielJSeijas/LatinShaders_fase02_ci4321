@@ -31,7 +31,6 @@ const LETTER_SPACING = 0; // pixeles del atlas entre letras. Con 0 las minuscula
 
 // escala entera para que cada pixel del atlas sea un cuadrado exacto en pantalla
 const TEXT_SCALE = 2;
-const LINE_HEIGHT = (CELL_H + 4) * TEXT_SCALE;
 
 // --- colores
 const COLOR_TEXT: Color = [1, 1, 1, 1];
@@ -207,19 +206,28 @@ export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud)
   ff.setTextureMatrix(identity3); // las UV de cada vertice ya eligen la letra
   gl.bindVertexArray(hud.vao);
 
-  // --- panel de arriba a la izquierda
-  const lineX = MARGIN + PADDING;
-  const line0 = MARGIN + PADDING;
-  const line1 = line0 + LINE_HEIGHT;
-  const line2 = line1 + LINE_HEIGHT;
-  const powerX = lineX + textWidth(powerText) + CELL_W * TEXT_SCALE; // un caracter de espacio
-  const panelW = Math.max(textWidth(scoreText), textWidth(cameraText), powerX - lineX + 3 * POWER_BOX + 2 * POWER_GAP) + 2 * PADDING;
-  const panelH = 2 * LINE_HEIGHT + CELL_H * TEXT_SCALE + 2 * PADDING;
-  pushRect(MARGIN, MARGIN, panelW, panelH);
+  // --- layout de arriba (lo pide el enunciado): camara a la izquierda, puntaje al
+  // centro y fuerza a la derecha. Cada uno con su panel, todos a la misma altura.
+  const textY = MARGIN + PADDING;
+  const panelH = CELL_H * TEXT_SCALE + 2 * PADDING;
+
+  const cameraPanelW = textWidth(cameraText) + 2 * PADDING;
+  const scorePanelW = textWidth(scoreText) + 2 * PADDING;
+  const scorePanelX = Math.round((CANVAS_WIDTH - scorePanelW) / 2);
+
+  // fuerza: "Fuerza:", un espacio y los tres cuadros
+  const boxesW = 3 * POWER_BOX + 2 * POWER_GAP;
+  const powerPanelW = textWidth(powerText) + CELL_W * TEXT_SCALE + boxesW + 2 * PADDING;
+  const powerPanelX = CANVAS_WIDTH - MARGIN - powerPanelW;
+  const powerX = powerPanelX + powerPanelW - PADDING - boxesW;
+
+  pushRect(MARGIN, MARGIN, cameraPanelW, panelH);
+  pushRect(scorePanelX, MARGIN, scorePanelW, panelH);
+  pushRect(powerPanelX, MARGIN, powerPanelW, panelH);
   drawBatch(gl, ff, hud, COLOR_PANEL, false);
 
   // --- fuerza: tres cuadros, prendidos hasta state.power
-  const boxY = line2 + (CELL_H * TEXT_SCALE - POWER_BOX) / 2;
+  const boxY = textY + (CELL_H * TEXT_SCALE - POWER_BOX) / 2;
   for (let level = 1; level <= 3; level++) {
     if (level > state.power) pushRect(powerX + (level - 1) * (POWER_BOX + POWER_GAP), boxY, POWER_BOX, POWER_BOX);
   }
@@ -249,10 +257,10 @@ export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud)
   }
 
   // --- textos
-  pushText(scoreText, lineX, line0);
+  pushText(scoreText, scorePanelX + PADDING, textY);
   drawBatch(gl, ff, hud, COLOR_SCORE, true);
-  pushText(cameraText, lineX, line1);
-  pushText(powerText, lineX, line2);
+  pushText(cameraText, MARGIN + PADDING, textY);
+  pushText(powerText, powerPanelX + PADDING, textY);
   drawBatch(gl, ff, hud, COLOR_TEXT, true);
 
   // --- dejar todo como estaba
