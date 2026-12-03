@@ -1,31 +1,24 @@
-// Prueba de que la bala vuela igual a 30 y a 144 FPS (Persona B)
-// No es parte del juego, main.ts no lo importa. Para correrlo, con npm run dev
-// abierto, en la consola del navegador:
-//
-//   (await import('/src/game/fps-check.ts')).fpsCheck()
-//
-// Le pasa al updatePhysics de verdad frames de 1/30 y 1/144 y compara cada
-// posicion con una corrida de referencia (un paso por frame).
-// ojo: al final llama a resetState, asi que reinicia la partida.
+// Prueba para ver que la bala cae igual con distintos fps
 import { vec3 } from 'gl-matrix';
 import { PROJECTILE_RADIUS, resetState, state } from '../state';
 import { checkCollisions } from './collision';
 import { FIXED_DT, fireProjectile, stepProjectile, updatePhysics } from './physics';
 
-const MAX_FLIGHT_TIME = 10; // segundos, ningun tiro dura tanto
+const MAX_FLIGHT_TIME = 10;
 
 type Flight = {
-  samples: string[]; // posicion al final de cada frame, como "x,y,z"
-  hit: number; // indice del objetivo que tumbo, -1 si ninguno
+  samples: string[];
+  hit: number;
 };
 
-// lo pasamos a texto para comparar exacto (el toString de JS no redondea)
+// Convierte una posicion en texto para compararla
 function key(v: vec3): string {
   return `${v[0]},${v[1]},${v[2]}`;
 }
 
 type Shot = { power: 1 | 2 | 3; pitchDeg: number; turretX: number };
 
+// Prepara y lanza un tiro de prueba
 function fire(shot: Shot): void {
   resetState();
   state.power = shot.power;
@@ -34,11 +27,9 @@ function fire(shot: Shot): void {
   fireProjectile();
 }
 
-// simula un tiro con el mismo loop del juego, con frames de dt segundos
+// Simula el vuelo de un tiro
 function simulate(shot: Shot, dt: number): Flight {
   fire(shot);
-  // metemos la punta del canon como primer punto porque a 144 FPS el primer
-  // frame es mas corto que FIXED_DT y la bala todavia no se movio
   const samples = [key(state.projectile.pos)];
   for (let t = 0; t < MAX_FLIGHT_TIME && state.projectile.flying; t += dt) {
     updatePhysics(dt);
@@ -48,7 +39,7 @@ function simulate(shot: Shot, dt: number): Flight {
   return { samples, hit: state.targets.findIndex((target) => !target.alive) };
 }
 
-// para comparar: integrando directo con el dt del frame, sin paso fijo
+// Calcula donde cae la bala sin usar paso fijo
 function naiveLanding(shot: Shot, fps: number): vec3 {
   fire(shot);
   const pos = vec3.clone(state.projectile.pos);
@@ -59,14 +50,12 @@ function naiveLanding(shot: Shot, fps: number): vec3 {
   return pos;
 }
 
-// cuantos puntos del vuelo no estan en la curva de referencia
+// Cuenta los puntos que se salen de la curva
 function offCurve(flight: Flight, curve: Set<string>): number {
   return flight.samples.filter((sample) => !curve.has(sample)).length;
 }
 
-// Busca un tiro que le pegue a cada objetivo (torreta en la x del objetivo,
-// probando las 3 fuerzas y angulos de medio en medio grado). Es para que la
-// prueba tambien pase por la colision.
+// Busca tiros que le peguen a los objetivos
 function shotsAtTargets(): Shot[] {
   resetState();
   const xs = state.targets.map((target) => target.pos[0]);
@@ -85,8 +74,7 @@ function shotsAtTargets(): Shot[] {
   return shots;
 }
 
-// Imprime la tabla y devuelve true si a 30 y 144 FPS todo coincide
-// (mismos puntos, mismo final y mismo objetivo).
+// Corre la prueba y muestra los resultados
 export function fpsCheck(): boolean {
   const shots: Shot[] = [];
   for (const power of [1, 2, 3] as const) {
@@ -97,7 +85,6 @@ export function fpsCheck(): boolean {
   const rows = [];
   let allOk = true;
   for (const shot of shots) {
-    // con un paso por frame cada frame es un punto de la curva
     const reference = simulate(shot, FIXED_DT);
     const curve = new Set(reference.samples);
     const at30 = simulate(shot, 1 / 30);

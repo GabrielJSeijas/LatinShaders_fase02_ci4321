@@ -1,58 +1,38 @@
-// Interfaz del juego (Angel): puntaje, camara activa, fuerza y la mira.
-// Se dibuja al final del frame, encima de la escena, con proyeccion ortografica en
-// pixeles del buffer: (0, 0) arriba a la izquierda, y hacia abajo.
-//
-// El texto sale de un atlas de letras (BoldPixels, del lab 06 del curso): una
-// grilla de 16 columnas con un caracter ASCII por celda, empezando por el espacio
-// (32). Las letras son blancas sobre fondo transparente, asi FF hace
-// texel * color y el color de setColor pinta las letras.
-//
-// Los cuadros de fuerza y la mira tambien son quads con textura (power-cell.png y
-// crosshair.png, hechas por nosotros).
-//
-// Todo se dibuja con quads de dos triangulos en un solo VBO dinamico (x, y, s, t).
-// Los quads se juntan en un lote y cada lote se dibuja con un drawElements y un
-// color: el panel, los cuadros de fuerza, la mira y el texto.
+// Aqui se dibuja la interfaz con el texto y la mira
 import { mat3, mat4 } from 'gl-matrix';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, COLOR_POWER_OFF, COLOR_POWER_ON } from '../constants';
 import { CAMERA_NAMES, state } from '../state';
 import { ATTRIB, FOG, LIGHTING, TEXTURE_2D } from '../vendor/ff/ff';
 import type { Color, FixedFunction } from '../vendor/ff/ff';
 
-// --- atlas BoldPixels-white.png (medido en el editor, coincide con la guia de FF)
 const ATLAS_W = 145;
 const ATLAS_H = 1412;
-const CELL_W = 8; // ancho de una letra en pixeles del atlas
+const CELL_W = 8;
 const CELL_H = 16;
-const PITCH_X = 9; // de una celda a la siguiente: la letra + 1 pixel de linea de la grilla
+const PITCH_X = 9;
 const PITCH_Y = 17;
-const BORDER = 1; // la linea de afuera de la grilla
+const BORDER = 1;
 const COLS = 16;
-const FIRST_CODE = 32; // la primera celda es el espacio
-const LAST_CODE = 126; // '~'. Lo que no este en ASCII imprimible se dibuja como '?'
-const LETTER_SPACING = 0; // pixeles del atlas entre letras. Con 0 las minusculas quedan bien; las mayusculas llenan la celda y se pegan, por eso los textos no van en mayusculas
+const FIRST_CODE = 32;
+const LAST_CODE = 126;
+const LETTER_SPACING = 0;
 
-// escala entera para que cada pixel del atlas sea un cuadrado exacto en pantalla
 const TEXT_SCALE = 2;
 
-// --- colores
 const COLOR_TEXT: Color = [1, 1, 1, 1];
 const COLOR_SCORE: Color = [1, 0.85, 0.3, 1];
 const COLOR_PANEL: Color = [0, 0, 0, 0.55];
-const COLOR_IMAGE: Color = [1, 1, 1, 1]; // blanco: la textura se ve tal cual
+const COLOR_IMAGE: Color = [1, 1, 1, 1];
 
-// --- layout, en pixeles del buffer (1024 x 768)
 const MARGIN = 16;
 const PADDING = 12;
 const POWER_BOX = 22;
 const POWER_GAP = 6;
 
-// mira: crosshair.png mide 19 x 19, a escala 2 queda en 38 x 38
 const CROSS_SIZE = 19 * TEXT_SCALE;
 
-// --- buffers. Se reservan una vez; cada frame solo se reescribe el VBO.
 const MAX_QUADS = 256;
-const FLOATS_PER_VERTEX = 4; // x, y, s, t
+const FLOATS_PER_VERTEX = 4;
 const FLOATS_PER_QUAD = 4 * FLOATS_PER_VERTEX;
 const STRIDE_BYTES = FLOATS_PER_VERTEX * 4;
 const UV_OFFSET_BYTES = 2 * 4;
@@ -77,6 +57,7 @@ const identity4 = mat4.create();
 const identity3 = mat3.create();
 const savedTextureMatrix = mat3.create();
 
+// Prepara la memoria para la interfaz
 export function createHud(gl: WebGL2RenderingContext, textures: HudTextures): Hud {
   const vao = gl.createVertexArray()!;
   gl.bindVertexArray(vao);
@@ -84,14 +65,11 @@ export function createHud(gl: WebGL2RenderingContext, textures: HudTextures): Hu
   const buffer = gl.createBuffer()!;
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, vertices.byteLength, gl.DYNAMIC_DRAW);
-  // la posicion va con 2 floats, WebGL completa z = 0
   gl.enableVertexAttribArray(ATTRIB.POSITION);
   gl.vertexAttribPointer(ATTRIB.POSITION, 2, gl.FLOAT, false, STRIDE_BYTES, 0);
   gl.enableVertexAttribArray(ATTRIB.UV);
   gl.vertexAttribPointer(ATTRIB.UV, 2, gl.FLOAT, false, STRIDE_BYTES, UV_OFFSET_BYTES);
 
-  // Los indices siempre siguen el mismo patron (0 1 2, 0 2 3 por quad), asi que
-  // se llenan una vez para el maximo y nunca cambian. Al dibujar solo cambia cuantos.
   const indices = new Uint16Array(MAX_QUADS * 6);
   for (let q = 0; q < MAX_QUADS; q++) {
     const v = q * 4;
@@ -105,17 +83,13 @@ export function createHud(gl: WebGL2RenderingContext, textures: HudTextures): Hu
   return { vao, buffer, textures };
 }
 
-// --- armar quads
-
-// Los vertices van antihorarios vistos en pantalla (abajo izq, abajo der, arriba der,
-// arriba izq). La proyeccion pone la y grande abajo, asi que el CULL_FACE no los bota.
+// Agrega un cuadrado a la lista
 function pushQuad(
   left: number, top: number, right: number, bottom: number,
   s0: number, t0: number, s1: number, t1: number,
 ): void {
-  if (quadCount >= MAX_QUADS) return; // no deberia pasar, pero mejor cortar que escribir fuera
+  if (quadCount >= MAX_QUADS) return;
   let o = quadCount * FLOATS_PER_QUAD;
-  // se escribe directo en el arreglo para no crear uno nuevo por quad
   vertices[o++] = left; vertices[o++] = bottom; vertices[o++] = s0; vertices[o++] = t0;
   vertices[o++] = right; vertices[o++] = bottom; vertices[o++] = s1; vertices[o++] = t0;
   vertices[o++] = right; vertices[o++] = top; vertices[o++] = s1; vertices[o++] = t1;
@@ -123,30 +97,29 @@ function pushQuad(
   quadCount++;
 }
 
-// rectangulo sin textura (las UV no importan)
+// Agrega un rectangulo de color
 function pushRect(x: number, y: number, w: number, h: number): void {
   pushQuad(x, y, x + w, y + h, 0, 0, 0, 0);
 }
 
-// rectangulo con la textura completa
+// Agrega un rectangulo con una imagen completa
 function pushImage(x: number, y: number, w: number, h: number): void {
   pushQuad(x, y, x + w, y + h, 0, 0, 1, 1);
 }
 
-// Texto con la esquina de arriba a la izquierda en (x, y), en pixeles enteros.
+// Agrega un cuadrado por cada letra del texto
 function pushText(text: string, x: number, y: number): void {
   const w = CELL_W * TEXT_SCALE;
   const h = CELL_H * TEXT_SCALE;
   const advance = (CELL_W + LETTER_SPACING) * TEXT_SCALE;
   for (let i = 0; i < text.length; i++) {
     let code = text.charCodeAt(i);
-    if (code < FIRST_CODE || code > LAST_CODE) code = 63; // '?'
+    if (code < FIRST_CODE || code > LAST_CODE) code = 63;
     const index = code - FIRST_CODE;
     const col = index % COLS;
-    const row = Math.floor(index / COLS); // la fila 0 es la de arriba de la imagen
+    const row = Math.floor(index / COLS);
     const px = BORDER + col * PITCH_X;
     const py = BORDER + row * PITCH_Y;
-    // loadTexture prende UNPACK_FLIP_Y, asi que la fila de arriba de la imagen queda en t = 1
     const s0 = px / ATLAS_W;
     const s1 = (px + CELL_W) / ATLAS_W;
     const t1 = 1 - py / ATLAS_H;
@@ -156,11 +129,12 @@ function pushText(text: string, x: number, y: number): void {
   }
 }
 
+// Calcula el ancho de un texto
 function textWidth(text: string): number {
   return text.length * (CELL_W + LETTER_SPACING) * TEXT_SCALE - LETTER_SPACING * TEXT_SCALE;
 }
 
-// Sube los quads acumulados, los dibuja con un color y vacia el lote.
+// Dibuja los cuadrados guardados y vacia la lista
 function drawBatch(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud, color: Color, texture: WebGLTexture | null): void {
   if (quadCount === 0) return;
   gl.bindBuffer(gl.ARRAY_BUFFER, hud.buffer);
@@ -176,34 +150,27 @@ function drawBatch(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud, colo
   quadCount = 0;
 }
 
+// Dibuja toda la interfaz encima del juego
 export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud): void {
-  // --- textos de este frame
   const scoreText = `Puntos: ${state.score}`;
   const cameraText = `Camara: ${CAMERA_NAMES[state.cameraMode]}`;
   const powerText = 'Fuerza:';
   const allDown = state.targets.length > 0 && state.targets.every((t) => !t.alive);
   const winText = 'Todos los objetivos destruidos! R para reiniciar';
 
-  // --- guardar lo que vamos a cambiar. getState crea arreglos nuevos, pero es
-  // una vez por frame (la guia de FF dice que eso esta bien).
   const saved = ff.getState();
   for (let i = 0; i < 9; i++) savedTextureMatrix[i] = saved.matrices.texture[i];
 
-  // --- estado para 2D
-  gl.disable(gl.DEPTH_TEST); // la interfaz siempre va encima
+  gl.disable(gl.DEPTH_TEST);
   ff.disable(LIGHTING);
   ff.disable(FOG);
-  // La proyeccion y la vista 3D las vuelve a poner applyCamera al empezar el
-  // proximo frame, por eso aqui no se restauran.
   ff.setProjectionMatrix(projection);
   ff.setViewMatrix(identity4);
   ff.setModelMatrix(identity4);
   ff.setNormalMatrix(identity3);
-  ff.setTextureMatrix(identity3); // las UV de cada vertice ya eligen la letra
+  ff.setTextureMatrix(identity3);
   gl.bindVertexArray(hud.vao);
 
-  // --- layout de arriba (lo pide el enunciado): camara a la izquierda, puntaje al
-  // centro y fuerza a la derecha. Cada uno con su panel, todos a la misma altura.
   const textY = MARGIN + PADDING;
   const panelH = CELL_H * TEXT_SCALE + 2 * PADDING;
 
@@ -211,7 +178,6 @@ export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud)
   const scorePanelW = textWidth(scoreText) + 2 * PADDING;
   const scorePanelX = Math.round((CANVAS_WIDTH - scorePanelW) / 2);
 
-  // fuerza: "Fuerza:", un espacio y los tres cuadros
   const boxesW = 3 * POWER_BOX + 2 * POWER_GAP;
   const powerPanelW = textWidth(powerText) + CELL_W * TEXT_SCALE + boxesW + 2 * PADDING;
   const powerPanelX = CANVAS_WIDTH - MARGIN - powerPanelW;
@@ -222,7 +188,6 @@ export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud)
   pushRect(powerPanelX, MARGIN, powerPanelW, panelH);
   drawBatch(gl, ff, hud, COLOR_PANEL, null);
 
-  // --- fuerza: tres cuadros, prendidos hasta state.power
   const boxY = textY + (CELL_H * TEXT_SCALE - POWER_BOX) / 2;
   for (let level = 1; level <= 3; level++) {
     if (level > state.power) pushImage(powerX + (level - 1) * (POWER_BOX + POWER_GAP), boxY, POWER_BOX, POWER_BOX);
@@ -233,14 +198,11 @@ export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud)
   }
   drawBatch(gl, ff, hud, COLOR_POWER_ON, hud.textures.powerCell);
 
-  // --- mira (solo en primera persona): un quad en el centro. El borde oscuro ya
-  // viene en la imagen, asi se ve sobre el cielo
   if (state.cameraMode === 2) {
     pushImage((CANVAS_WIDTH - CROSS_SIZE) / 2, (CANVAS_HEIGHT - CROSS_SIZE) / 2, CROSS_SIZE, CROSS_SIZE);
     drawBatch(gl, ff, hud, COLOR_IMAGE, hud.textures.crosshair);
   }
 
-  // --- mensaje al tumbar todos los objetivos, centrado abajo
   if (allDown) {
     const w = textWidth(winText);
     const x = Math.round((CANVAS_WIDTH - w) / 2);
@@ -251,14 +213,12 @@ export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud)
     drawBatch(gl, ff, hud, COLOR_SCORE, hud.textures.font);
   }
 
-  // --- textos
   pushText(scoreText, scorePanelX + PADDING, textY);
   drawBatch(gl, ff, hud, COLOR_SCORE, hud.textures.font);
   pushText(cameraText, MARGIN + PADDING, textY);
   pushText(powerText, powerPanelX + PADDING, textY);
   drawBatch(gl, ff, hud, COLOR_TEXT, hud.textures.font);
 
-  // --- dejar todo como estaba
   gl.bindVertexArray(null);
   gl.enable(gl.DEPTH_TEST);
   ff.setTextureMatrix(savedTextureMatrix);
@@ -266,5 +226,5 @@ export function drawHud(gl: WebGL2RenderingContext, ff: FixedFunction, hud: Hud)
   else ff.disable(TEXTURE_2D);
   if (saved.capabilities[LIGHTING]) ff.enable(LIGHTING);
   if (saved.capabilities[FOG]) ff.enable(FOG);
-  ff.setColor([1, 1, 1, 1]); // el color inicial de FF
+  ff.setColor([1, 1, 1, 1]);
 }

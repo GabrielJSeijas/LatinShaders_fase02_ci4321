@@ -1,5 +1,4 @@
-// Objetivos y bala (Persona A)
-// Usan la misma esfera unitaria, solo cambia la matriz (posicion y radio) y el color.
+// Aqui se dibujan los objetivos y la bala
 import { mat4, vec3 } from 'gl-matrix';
 import { COLOR_PROJECTILE, COLOR_TARGET } from '../constants';
 import { drawMesh } from '../geometry/mesh';
@@ -12,7 +11,7 @@ const model = mat4.create();
 const v3 = vec3.create();
 const muzzle = { pos: vec3.create(), dir: vec3.create() };
 
-// model = T(centro) . S(radio)
+// Pone la posicion y el tamano de una esfera
 function placeSphere(center: vec3 | readonly [number, number, number], radius: number): void {
   vec3.set(v3, center[0], center[1], center[2]);
   mat4.fromTranslation(model, v3);
@@ -20,8 +19,7 @@ function placeSphere(center: vec3 | readonly [number, number, number], radius: n
   mat4.scale(model, model, v3);
 }
 
-// Solo los que siguen vivos. El alive lo cambia la colision en el update,
-// aqui solo se lee.
+// Dibuja los objetivos que siguen vivos
 export function drawTargets(gl: WebGL2RenderingContext, ff: FixedFunction, sphere: Mesh): void {
   for (const target of state.targets) {
     if (!target.alive) continue;
@@ -30,8 +28,7 @@ export function drawTargets(gl: WebGL2RenderingContext, ff: FixedFunction, spher
   }
 }
 
-// Si esta volando va donde diga la fisica. Si no, la ponemos en la punta del
-// canon con muzzleTransform, asi sigue a la torreta cuando se mueve.
+// Dibuja la bala
 export function drawProjectile(gl: WebGL2RenderingContext, ff: FixedFunction, sphere: Mesh): void {
   if (state.projectile.flying) {
     placeSphere(state.projectile.pos, PROJECTILE_RADIUS);

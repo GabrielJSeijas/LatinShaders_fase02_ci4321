@@ -1,5 +1,4 @@
-// Cajas y paredes texturizadas (Gabriel). Las posiciones estan en state.ts (OBSTACLES)
-// y son las mismas que usa la colision AABB del tanque.
+// Aqui se dibujan las cajas del escenario
 import { mat4, vec3 } from 'gl-matrix';
 import { COLOR_WHITE } from '../constants';
 import { drawMesh } from '../geometry/mesh';
@@ -10,8 +9,7 @@ import type { FixedFunction } from '../vendor/ff/ff';
 const model = mat4.create();
 const v3 = vec3.create();
 
-// model = T(centro, apoyada en el suelo) . S(tamano), material blanco para que la
-// textura se vea tal cual
+// Dibuja todas las cajas con textura
 export function drawObstacles(gl: WebGL2RenderingContext, ff: FixedFunction, box: Mesh, texture: WebGLTexture): void {
   for (const o of OBSTACLES) {
     vec3.set(v3, o.x, o.sy / 2, o.z);

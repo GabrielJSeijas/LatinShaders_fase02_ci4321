@@ -1,15 +1,4 @@
-// Billboards (Angel): arbustos que siempre le dan la cara a la camara.
-// Cada arbusto es un quad con la textura bush.png que gira alrededor del eje Y
-// (billboard cilindrico), asi se queda parado en el suelo. En la camara cenital
-// ademas se inclina hacia el ojo, si no desde arriba se veria de canto.
-// No colisionan con nada, son decorado.
-//
-// Transparencia: FF no tiene alpha test, asi que los texels transparentes tambien
-// escriben profundidad. Por eso:
-//   1. se dibujan despues de todo lo opaco
-//   2. se ordenan del mas lejano al mas cercano a la camara
-//   3. se dibujan con depthMask(false): prueban la profundidad pero no la escriben,
-//      asi la parte transparente de uno no tapa al que esta detras
+// Aqui estan los arbustos que miran a la camara
 import { mat3, mat4, vec3 } from 'gl-matrix';
 import { COLOR_WHITE } from '../constants';
 import { createMesh } from '../geometry/mesh';
@@ -19,13 +8,9 @@ import { LIGHTING, TEXTURE_2D } from '../vendor/ff/ff';
 import type { FixedFunction } from '../vendor/ff/ff';
 import { cameraEye } from './camera';
 
-// bush.png mide 53 x 42, el quad se estira a esa proporcion para no aplastarlo
 const BUSH_ASPECT = 53 / 42;
-// un poco hundido para que el borde de abajo no pelee con el suelo (z-fighting)
 const SINK = 0.05;
 
-// x, z en el plano y la altura. Lejos de los obstaculos, de los objetivos y de
-// donde arranca el tanque.
 type Bush = { x: number; z: number; height: number };
 const BUSHES: readonly Bush[] = [
   { x: -9, z: -2, height: 1.6 },
@@ -42,9 +27,9 @@ const BUSHES: readonly Bush[] = [
   { x: -22, z: -5, height: 1.8 },
 ];
 
-// orden de dibujo, se reordena cada frame sin crear arreglos nuevos
 const order: number[] = BUSHES.map((_, i) => i);
 const distSq: number[] = BUSHES.map(() => 0);
+// Ordena los arbustos del mas lejos al mas cerca
 const byFarthest = (a: number, b: number): number => distSq[b] - distSq[a];
 
 const model = mat4.create();
@@ -52,21 +37,19 @@ const normalMatrix = mat3.create();
 const position = vec3.create();
 const scaling = vec3.create();
 
-// Quad de 1 x 1 con la base en el origen, mirando a +Z. Mismo vertice que las
-// otras mallas (x y z, normal, u v) para reusar createMesh.
+// Crea el cuadrado donde va el arbusto
 export function createBillboardMesh(gl: WebGL2RenderingContext): Mesh {
-  // prettier-ignore
   const vertices = new Float32Array([
-    -0.5, 0, 0,  0, 0, 1,  0, 0, // abajo izquierda
-     0.5, 0, 0,  0, 0, 1,  1, 0, // abajo derecha
-     0.5, 1, 0,  0, 0, 1,  1, 1, // arriba derecha
-    -0.5, 1, 0,  0, 0, 1,  0, 1, // arriba izquierda
+    -0.5, 0, 0,  0, 0, 1,  0, 0,
+     0.5, 0, 0,  0, 0, 1,  1, 0,
+     0.5, 1, 0,  0, 0, 1,  1, 1,
+    -0.5, 1, 0,  0, 0, 1,  0, 1,
   ]);
-  // antihorario visto desde +Z, el lado que gira hacia la camara
   const indices = new Uint16Array([0, 1, 2, 0, 2, 3]);
   return createMesh(gl, vertices, indices);
 }
 
+// Gira los arbustos hacia la camara y los dibuja
 export function drawBillboards(gl: WebGL2RenderingContext, ff: FixedFunction, quad: Mesh, bush: WebGLTexture): void {
   const eye = cameraEye();
 
@@ -77,7 +60,6 @@ export function drawBillboards(gl: WebGL2RenderingContext, ff: FixedFunction, qu
   }
   order.sort(byFarthest);
 
-  // sin luz: el arbusto se ve con sus colores tal cual, igual desde cualquier lado
   ff.disable(LIGHTING);
   ff.enable(TEXTURE_2D);
   ff.setColor(COLOR_WHITE);
@@ -87,8 +69,6 @@ export function drawBillboards(gl: WebGL2RenderingContext, ff: FixedFunction, qu
 
   for (const i of order) {
     const b = BUSHES[i];
-    // rotateY(a) lleva +Z a (sin a, 0, cos a). Queremos que apunte al ojo en el
-    // plano XZ, o sea (dx, dz) normalizado, por eso a = atan2(dx, dz).
     const dx = eye[0] - b.x;
     const dz = eye[2] - b.z;
     vec3.set(position, b.x, -SINK, b.z);
@@ -96,21 +76,16 @@ export function drawBillboards(gl: WebGL2RenderingContext, ff: FixedFunction, qu
     mat4.fromTranslation(model, position);
     mat4.rotateY(model, model, Math.atan2(dx, dz));
     if (state.cameraMode === 1) {
-      // En la cenital el ojo esta casi encima y de canto el arbusto es una raya.
-      // Lo inclinamos hacia atras sobre su base hasta mirar al ojo: rotateX(-e)
-      // lleva +Z a (0, sin e, cos e), con e la elevacion del ojo vista desde la base.
       mat4.rotateX(model, model, -Math.atan2(eye[1], Math.hypot(dx, dz)));
     }
     mat4.scale(model, model, scaling);
     ff.setModelMatrix(model);
-    // va sin luz, pero se pone igual para que FF no avise de una matriz normal
-    // vieja cuando la luz se vuelva a prender
     mat3.normalFromMat4(normalMatrix, model);
     ff.setNormalMatrix(normalMatrix);
     ff.drawElements(gl.TRIANGLES, quad.indexCount, gl.UNSIGNED_SHORT, 0);
   }
 
   gl.depthMask(true);
-  ff.disable(TEXTURE_2D); // main.ts ya lo tenia apagado en este punto
+  ff.disable(TEXTURE_2D);
   ff.enable(LIGHTING);
 }
